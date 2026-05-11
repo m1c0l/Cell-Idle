@@ -1,0 +1,76 @@
+# Cell Idle — Neonatal MVP Config
+# All rates are in game-time units unless noted otherwise.
+
+time:
+  default_compression: 60        # game-seconds per wall-second
+  speed_options: [1, 60, 120, 300]
+  tick_rate: 30                  # engine ticks per wall-second
+  dt_per_tick: 2.0               # game-seconds per tick at default speed
+
+bone_marrow:
+  baseline_output: 8.0           # neutrophils per game-second
+  max_surge_multiplier: 3.0
+  reserve_max: 460800.0          # 8 hours at max surge
+  reserve_regen_rate: 19200.0    # per game-hour
+
+transit:
+  base_arrival_rate: 0.2         # fraction of circulating pool per game-hour
+  inflammation_multiplier:
+    low: 1.0
+    medium: 3.0
+    high: 8.0
+
+neutrophil:
+  lifespan_seconds: 86400.0      # 24 game-hours
+  kill_rate_base: 1.0            # kills per cell per game-hour
+  kill_rate_opsonized: 5.0       # kills per cell per game-hour (with antibodies)
+
+tissue:
+  pathogen_damage_rate: 0.00001  # per pathogen per game-hour (fraction of H)
+  neutrophil_site_damage_rate: 0.0001  # per neutrophil at site per game-hour
+  neutrophil_kill_damage: 0.0001 # per successful kill
+  healing_rate: 0.01             # per game-hour, proportional to (1 - H)
+  healing_between_infections: 0.05
+  overwhelm_threshold: 100000000.0  # 1e8
+
+fever:
+  immune_multiplier: 1.5
+  pathogen_multiplier: 0.7       # applied to replication rate
+  damage_rate: 0.00003           # tissue damage per game-second
+
+inflammation:
+  base_damage: 0.001             # base inflammation tissue damage per game-hour
+  tissue_multiplier:
+    low: 0.0
+    medium: 1.0
+    high: 3.0
+
+maternal_antibodies:
+  initial_count: 10000000000.0   # 1e10
+  halflife_days: 21.0
+  opsonization_threshold: 1000000000.0  # 1e9 — below this, no opsonization
+
+pathogens:
+  gbs:
+    display_name: "Group B Streptococcus"
+    initial_population: 100.0
+    replication_rate: 0.000257   # ln(2)/2700 — 45min doubling
+    overwhelm_threshold: 100000000.0
+  e_coli_neonatal:
+    display_name: "E. coli (neonatal)"
+    initial_population: 50.0
+    replication_rate: 0.000347   # ln(2)/2000 — ~33min doubling
+    overwhelm_threshold: 100000000.0
+  staph_aureus_neonatal:
+    display_name: "Staph. aureus (neonatal)"
+    initial_population: 200.0
+    replication_rate: 0.000193   # ln(2)/3600 — 60min doubling
+    overwhelm_threshold: 100000000.0
+
+encounters:
+  first_infection:
+    pathogen: gbs
+    delay_hours: 0.0
+    maternal_ab_chance: 0.7
+  rest_period_hours: 2.0
+  max_concurrent: 1
