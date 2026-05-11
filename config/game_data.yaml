@@ -27,8 +27,8 @@ neutrophil:
 
 tissue:
   pathogen_damage_rate: 0.00001  # per pathogen per game-hour (fraction of H)
-  neutrophil_site_damage_rate: 0.0001  # per neutrophil at site per game-hour
-  neutrophil_kill_damage: 0.0001 # per successful kill
+  neutrophil_site_damage_rate: 0.001   # per neutrophil at site per game-hour (ROS/NETosis)
+  neutrophil_kill_damage: 0.0005 # per successful kill (degranulation bystander damage)
   healing_rate: 0.01             # per game-hour, proportional to (1 - H)
   healing_between_infections: 0.05
   overwhelm_threshold: 100000000.0  # 1e8
@@ -54,17 +54,17 @@ pathogens:
   gbs:
     display_name: "Group B Streptococcus"
     initial_population: 100.0
-    replication_rate: 0.000257   # ln(2)/2700 — 45min doubling
+    replication_rate: 0.000578   # ln(2)/1200 — 20min doubling
     overwhelm_threshold: 100000000.0
   e_coli_neonatal:
     display_name: "E. coli (neonatal)"
     initial_population: 50.0
-    replication_rate: 0.000347   # ln(2)/2000 — ~33min doubling
+    replication_rate: 0.000770   # ln(2)/900 — 15min doubling
     overwhelm_threshold: 100000000.0
   staph_aureus_neonatal:
     display_name: "Staph. aureus (neonatal)"
     initial_population: 200.0
-    replication_rate: 0.000193   # ln(2)/3600 — 60min doubling
+    replication_rate: 0.000385   # ln(2)/1800 — 30min doubling
     overwhelm_threshold: 100000000.0
 
 encounters:

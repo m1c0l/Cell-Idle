@@ -89,6 +89,15 @@ pub struct GameState {
 
 impl GameState {
     pub fn new_neonatal(config: &GameConfig, pathogen_id: &str, has_maternal_ab: bool) -> Self {
+        Self::new_neonatal_with_tissue(config, pathogen_id, has_maternal_ab, 1.0)
+    }
+
+    pub fn new_neonatal_with_tissue(
+        config: &GameConfig,
+        pathogen_id: &str,
+        has_maternal_ab: bool,
+        tissue_integrity: f64,
+    ) -> Self {
         let pathogen_config = &config.pathogens[pathogen_id];
         Self {
             time: 0.0,
@@ -96,7 +105,7 @@ impl GameState {
             pathogen_id: pathogen_id.to_string(),
             n_circulating: 0.0,
             n_at_site: 0.0,
-            tissue_integrity: 1.0,
+            tissue_integrity,
             maternal_ab: if has_maternal_ab {
                 config.maternal_antibodies.initial_count
             } else {

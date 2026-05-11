@@ -17,6 +17,16 @@ use cell_idle::engine::state::*;
 const SPEED_OPTIONS: &[f64] = &[0.0, 60.0, 120.0, 300.0];
 const SPEED_LABELS: &[&str] = &["Paused", "1x", "2x", "5x"];
 
+/// Infection progression: each entry is (pathogen_id, has_maternal_ab)
+const INFECTION_SEQUENCE: &[(&str, bool)] = &[
+    ("gbs", true),                  // tutorial: GBS with maternal Ab
+    ("gbs", false),                 // GBS without maternal Ab — much harder
+    ("e_coli_neonatal", true),      // faster doubling, lower initial pop
+    ("e_coli_neonatal", false),     // E. coli without Ab
+    ("staph_aureus_neonatal", true), // slower but starts at 200
+    ("staph_aureus_neonatal", false),
+];
+
 pub fn run(config: GameConfig, initial_state: GameState, has_maternal_ab: bool) -> io::Result<()> {
     enable_raw_mode()?;
     stdout().execute(EnterAlternateScreen)?;
@@ -35,6 +45,7 @@ struct App {
     actions: PlayerActions,
     speed_index: usize,
     has_maternal_ab: bool,
+    infection_index: usize,
     quit: bool,
     message: Option<(String, Color)>,
     logger: InfectionLogger,
@@ -54,12 +65,13 @@ fn game_loop(
         config,
         state,
         actions: PlayerActions {
-            surge_level: 1.5,
+            surge_level: 0.0,
             fever: false,
             inflammation: Inflammation::Low,
         },
         speed_index: 1,
         has_maternal_ab,
+        infection_index: 0,
         quit: false,
         message: Some((
             format!(
@@ -108,10 +120,16 @@ fn game_loop(
                             GameEvent::InfectionCleared {
                                 tissue_integrity, ..
                             } => {
+                                let next_hint = if app.infection_index + 1 < INFECTION_SEQUENCE.len() {
+                                    "  [N] next infection"
+                                } else {
+                                    ""
+                                };
                                 app.message = Some((
                                     format!(
-                                        "INFECTION CLEARED! Tissue: {:.1}%  [Q] quit  [R] restart",
-                                        tissue_integrity * 100.0
+                                        "INFECTION CLEARED! Tissue: {:.1}%{}  [R] restart  [Q] quit",
+                                        tissue_integrity * 100.0,
+                                        next_hint,
                                     ),
                                     Color::Green,
                                 ));
@@ -166,29 +184,51 @@ fn game_loop(
     Ok(())
 }
 
+fn start_infection(app: &mut App, index: usize) {
+    let (pathogen_id, has_mab) = INFECTION_SEQUENCE[index];
+    // Carry tissue with between-infection healing
+    let healed = app.state.tissue_integrity + app.config.tissue.healing_between_infections;
+    let tissue = healed.min(1.0);
+    app.state = GameState::new_neonatal_with_tissue(&app.config, pathogen_id, has_mab, tissue);
+    app.has_maternal_ab = has_mab;
+    app.actions = PlayerActions {
+        surge_level: 0.0,
+        fever: false,
+        inflammation: Inflammation::Low,
+    };
+    app.speed_index = 1;
+    let pathogen_name = app.config.pathogens[pathogen_id].display_name.clone();
+    app.logger = InfectionLogger::new(&app.state, &pathogen_name, has_mab);
+    app.log_saved = false;
+    let tissue_note = if tissue < 1.0 {
+        format!("  Tissue: {:.0}%", tissue * 100.0)
+    } else {
+        String::new()
+    };
+    app.message = Some((
+        format!(
+            "{} infection! Maternal antibodies: {}  [{}/{}]{}",
+            pathogen_name,
+            if has_mab { "PRESENT" } else { "ABSENT" },
+            index + 1,
+            INFECTION_SEQUENCE.len(),
+            tissue_note,
+        ),
+        Color::Yellow,
+    ));
+}
+
 fn handle_input(app: &mut App, key: KeyCode) {
     match key {
         KeyCode::Char('q') | KeyCode::Esc => app.quit = true,
         KeyCode::Char('r') if !app.state.is_active() => {
-            let has = rand_bool(app.config.encounters.first_infection.maternal_ab_chance);
-            app.state = GameState::new_neonatal(&app.config, "gbs", has);
-            app.has_maternal_ab = has;
-            app.actions = PlayerActions {
-                surge_level: 1.5,
-                fever: false,
-                inflammation: Inflammation::Low,
-            };
-            app.speed_index = 1;
-            let pathogen_name = app.config.pathogens["gbs"].display_name.clone();
-            app.logger = InfectionLogger::new(&app.state, &pathogen_name, has);
-            app.log_saved = false;
-            app.message = Some((
-                format!(
-                    "New GBS infection! Maternal antibodies: {}",
-                    if has { "PRESENT" } else { "ABSENT" }
-                ),
-                Color::Yellow,
-            ));
+            start_infection(app, app.infection_index);
+        }
+        KeyCode::Char('n') if !app.state.is_active() && app.state.outcome == Outcome::Cleared => {
+            if app.infection_index + 1 < INFECTION_SEQUENCE.len() {
+                app.infection_index += 1;
+                start_infection(app, app.infection_index);
+            }
         }
         KeyCode::Char(' ') => {
             if app.speed_index == 0 {
@@ -462,12 +502,4 @@ fn format_number(n: f64) -> String {
     } else {
         format!("{:.2e}", n)
     }
-}
-
-fn rand_bool(probability: f64) -> bool {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .subsec_nanos();
-    (nanos as f64 / u32::MAX as f64) < probability
 }

@@ -21,8 +21,8 @@ fn pathogen_doubles_at_correct_rate() {
     };
     let dt = 1.0;
     let initial = state.pathogen_pop;
-    // Run for exactly one doubling period (2700 seconds)
-    for _ in 0..2700 {
+    // Run for exactly one doubling period (1200 seconds)
+    for _ in 0..1200 {
         let (new_state, _) = tick(&state, &config, &actions, dt);
         state = new_state;
     }
@@ -372,16 +372,16 @@ fn tissue_takes_pathogen_damage() {
         surge_level: 0.0,
         ..Default::default()
     };
-    let (new_state, _) = tick(&state, &config, &actions, 3600.0);
-    // pathogen_dmg = 0.00001 * 50000 * 3600/3600 = 0.5
+    let (new_state, _) = tick(&state, &config, &actions, 1800.0);
+    // pathogen_dmg = 0.00001 * 50000 * 1800/3600 = 0.25 (plus growth during tick)
     assert!(
         new_state.tissue_integrity < 1.0,
         "Tissue should take pathogen damage"
     );
     let damage = 1.0 - new_state.tissue_integrity;
-    // Pathogen grows during tick too, but damage should be in the right ballpark
+    // Pathogen grows during tick too, but damage should be substantial
     assert!(
-        damage > 0.3 && damage < 1.0,
+        damage > 0.1 && damage < 1.0,
         "Expected significant damage, got {}",
         damage
     );
