@@ -573,29 +573,59 @@ These tests can't be expressed as simple assertions. They require judgment about
 
 ### 3A. Infrastructure
 
-The game engine emits a structured log for each infection run:
+The game engine emits a structured log for each infection run (see `src/engine/log.rs`):
 
 ```rust
 struct InfectionLog {
-    pathogen: String,
-    life_stage: LifeStage,
-    config_snapshot: GameConfig,
-    ticks: Vec<TickSnapshot>,          // sampled every N seconds
-    events: Vec<GameEvent>,            // unlocks, sign flips, achievements
-    player_actions: Vec<TimedAction>,   // fever toggles, allocation changes
+    pathogen_id: String,
+    pathogen_name: String,
+    has_maternal_ab: bool,
     outcome: Outcome,
-    duration: f64,
+    duration_seconds: f64,
+    duration_hours: f64,
+
+    // Summary stats
+    peak_pathogen: f64,
+    peak_neutrophils_at_site: f64,
+    peak_neutrophils_circulating: f64,
+    min_tissue_integrity: f64,
+    min_reserve: f64,
+    total_kills: f64,
+    sign_flip_time: Option<f64>,
+    sign_flip_hours: Option<f64>,
     final_tissue_integrity: f64,
+
+    // Time series (sampled every 60 game-seconds)
+    snapshots: Vec<TickSnapshot>,
+
+    // Player action changes (only when something changed)
+    action_changes: Vec<ActionChange>,
+
+    // All events that fired
+    events: Vec<GameEvent>,
 }
 
 struct TickSnapshot {
     time: f64,
     pathogen_pop: f64,
-    neutrophils: u64,
-    // ... all cell counts, rates, tissue integrity
-    net_pathogen_rate: f64,            // positive = losing, negative = winning
+    n_circulating: f64,
+    n_at_site: f64,
+    tissue_integrity: f64,
+    maternal_ab: f64,
+    reserve: f64,
+    kill_rate_per_hour: f64,
+    growth_rate_per_hour: f64,
+    net_pathogen_rate: f64,
+}
+
+struct ActionChange {
+    time: f64,
+    action: String,     // "surge", "fever", "inflammation", "initial"
+    value: String,
 }
 ```
+
+Logs are saved as JSON to `logs/{timestamp}_{pathogen}_{outcome}_{mab}.json`.
 
 The eval harness:
 

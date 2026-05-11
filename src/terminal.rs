@@ -10,6 +10,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use cell_idle::engine::config::GameConfig;
+use cell_idle::engine::log::{self, InfectionLogger};
 use cell_idle::engine::simulation::tick;
 use cell_idle::engine::state::*;
 
@@ -36,6 +37,8 @@ struct App {
     has_maternal_ab: bool,
     quit: bool,
     message: Option<(String, Color)>,
+    logger: InfectionLogger,
+    log_saved: bool,
 }
 
 fn game_loop(
@@ -44,6 +47,9 @@ fn game_loop(
     state: GameState,
     has_maternal_ab: bool,
 ) -> io::Result<()> {
+    let pathogen_name = config.pathogens[&state.pathogen_id].display_name.clone();
+    let logger = InfectionLogger::new(&state, &pathogen_name, has_maternal_ab);
+
     let mut app = App {
         config,
         state,
@@ -62,6 +68,8 @@ fn game_loop(
             ),
             Color::Yellow,
         )),
+        logger,
+        log_saved: false,
     };
 
     let tick_interval = Duration::from_millis(33);
@@ -85,6 +93,9 @@ fn game_loop(
                 if compression > 0.0 {
                     let dt = compression / 30.0;
                     let (new_state, events) = tick(&app.state, &app.config, &app.actions, dt);
+
+                    // Record to logger
+                    app.logger.record_tick(&new_state, &app.actions, &events);
 
                     for event in &events {
                         match event {
@@ -126,6 +137,26 @@ fn game_loop(
                     }
 
                     app.state = new_state;
+
+                    // Save log when infection ends
+                    if !app.state.is_active() && !app.log_saved {
+                        let infection_log = app.logger.finish(&app.state);
+                        match log::save_log(&infection_log) {
+                            Ok(path) => {
+                                // Append log path to message
+                                if let Some((msg, color)) = &app.message {
+                                    app.message = Some((
+                                        format!("{msg}  Log: {path}"),
+                                        *color,
+                                    ));
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("Failed to save log: {e}");
+                            }
+                        }
+                        app.log_saved = true;
+                    }
                 }
             }
             last_tick = Instant::now();
@@ -148,6 +179,9 @@ fn handle_input(app: &mut App, key: KeyCode) {
                 inflammation: Inflammation::Low,
             };
             app.speed_index = 1;
+            let pathogen_name = app.config.pathogens["gbs"].display_name.clone();
+            app.logger = InfectionLogger::new(&app.state, &pathogen_name, has);
+            app.log_saved = false;
             app.message = Some((
                 format!(
                     "New GBS infection! Maternal antibodies: {}",

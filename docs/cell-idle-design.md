@@ -16,21 +16,24 @@ Built in Rust. The game engine is a pure-logic library with no I/O, compiled to 
 cell-idle/
 ├── config/
 │   └── game_data.yaml              # All rates, costs, thresholds, unlock conditions
-├── engine/                          # Pure Rust, no I/O — compiles to native + WASM
-│   ├── simulation.rs                # ODE system, tick update
-│   ├── state.rs                     # Game state (serde-serializable)
-│   ├── events.rs                    # Achievement checks, unlock triggers
-│   ├── lymph_node.rs                # Matchmaking, germinal centers
-│   └── config.rs                    # Deserialize game_data.yaml
-├── terminal/                        # ratatui-based TUI, calls engine
-│   └── app.rs
-├── web/                             # JS/TS display, calls engine via WASM
-│   ├── index.html
-│   └── app.ts
-└── tests/
-    ├── unit/                        # Fast, deterministic, every commit
-    ├── functional/                  # Full infection scenarios
-    └── llm_eval/                    # LLM-as-judge for balance, education, bio accuracy
+├── src/
+│   ├── lib.rs                       # Crate root (engine)
+│   ├── main.rs                      # Binary entry point
+│   ├── terminal.rs                  # ratatui-based TUI
+│   └── engine/
+│       ├── mod.rs
+│       ├── config.rs                # Deserialize game_data.yaml
+│       ├── state.rs                 # Game state, enums, events (serde-serializable)
+│       ├── simulation.rs            # ODE system, tick update
+│       └── log.rs                   # Infection logging (JSON per run)
+├── tests/
+│   ├── unit_tests.rs                # 31 fast, deterministic tests
+│   └── functional_tests.rs          # 13 full infection scenarios
+├── logs/                            # JSON infection logs (gitignored)
+└── docs/
+    ├── cell-idle-design.md
+    ├── cell-idle-testing.md
+    └── cell-idle-issues.md
 ```
 
 The engine exposes `tick(state, dt, player_actions) -> (new_state, events)`. Both frontends call that. The engine never prints, never touches display, never does I/O.
@@ -757,7 +760,14 @@ Bone marrow reserve:
 
 Parameters are tuned to approximate real biological timescales (pathogen doubling time: 20min-24hrs depending on type; clonal expansion doubling: ~8hrs; antibody production: ~2000/sec/plasma cell; maternal Ab half-life: 21 days) but compressed for gameplay pacing.
 
-The engine emits a structured `InfectionLog` (serializable to JSON) after each infection, consumed by both the display layer and the LLM evaluation harness.
+The engine emits a structured `InfectionLog` (serializable to JSON) after each infection, saved to `logs/` as pretty-printed JSON. Each log captures:
+
+- **Summary stats**: outcome, duration, peak pathogen, peak neutrophils, min tissue integrity, min reserve, total kills, sign flip time
+- **Time series snapshots**: every 60 game-seconds — pathogen pop, neutrophil counts (circulating + at-site), tissue integrity, maternal Ab, reserve, kill/growth/net rates
+- **Player action changes**: timestamped records of every surge adjustment, fever toggle, or inflammation change
+- **Events**: sign flips, reserve depletion, infection outcome
+
+Logs are consumed by the LLM evaluation harness and are useful for post-game debugging and balance tuning. File naming: `{unix_timestamp}_{pathogen}_{outcome}_{mab_status}.json`.
 
 ---
 
