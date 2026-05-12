@@ -17,12 +17,11 @@ use cell_idle::engine::state::*;
 const SPEED_OPTIONS: &[f64] = &[0.0, 60.0, 120.0, 300.0];
 const SPEED_LABELS: &[&str] = &["Paused", "1x", "2x", "5x"];
 
-/// Infection progression: each entry is (pathogen_id, has_maternal_ab)
-const INFECTION_SEQUENCE: &[(&str, bool)] = &[
+/// Neonatal infection progression: each entry is (pathogen_id, has_maternal_ab)
+const NEONATAL_SEQUENCE: &[(&str, bool)] = &[
     ("gbs", true),              // 1: tutorial — GBS with maternal Ab
     ("gbs", false),             // 2: GBS without maternal Ab — much harder
-    ("e_coli_neonatal", false), // 3: fast doubling, no Ab, higher starting pop
-    ("staph_aureus_neonatal", false), // 4: high starting pop, no Ab
+    ("e_coli_neonatal", false), // 3: fast doubling, no Ab, high starting pop — final boss
 ];
 
 pub fn run(config: GameConfig, initial_state: GameState, has_maternal_ab: bool) -> io::Result<()> {
@@ -44,6 +43,7 @@ struct App {
     speed_index: usize,
     has_maternal_ab: bool,
     infection_index: usize,
+    tissue_at_start: f64,
     quit: bool,
     message: Option<(String, Color)>,
     logger: InfectionLogger,
@@ -58,6 +58,7 @@ fn game_loop(
 ) -> io::Result<()> {
     let pathogen_name = config.pathogens[&state.pathogen_id].display_name.clone();
     let logger = InfectionLogger::new(&state, &pathogen_name, has_maternal_ab);
+    let state_tissue = state.tissue_integrity;
 
     let mut app = App {
         config,
@@ -70,6 +71,7 @@ fn game_loop(
         speed_index: 1,
         has_maternal_ab,
         infection_index: 0,
+        tissue_at_start: state_tissue,
         quit: false,
         message: Some((
             format!(
@@ -118,7 +120,7 @@ fn game_loop(
                             GameEvent::InfectionCleared {
                                 tissue_integrity, ..
                             } => {
-                                let next_hint = if app.infection_index + 1 < INFECTION_SEQUENCE.len() {
+                                let next_hint = if app.infection_index + 1 < NEONATAL_SEQUENCE.len() {
                                     "  [N] next infection"
                                 } else {
                                     ""
@@ -182,13 +184,11 @@ fn game_loop(
     Ok(())
 }
 
-fn start_infection(app: &mut App, index: usize) {
-    let (pathogen_id, has_mab) = INFECTION_SEQUENCE[index];
-    // Carry tissue with between-infection healing
-    let healed = app.state.tissue_integrity + app.config.tissue.healing_between_infections;
-    let tissue = healed.min(1.0);
+fn start_infection_with_tissue(app: &mut App, index: usize, tissue: f64) {
+    let (pathogen_id, has_mab) = NEONATAL_SEQUENCE[index];
     app.state = GameState::new_neonatal_with_tissue(&app.config, pathogen_id, has_mab, tissue);
     app.has_maternal_ab = has_mab;
+    app.tissue_at_start = tissue;
     app.actions = PlayerActions {
         surge_level: 0.0,
         fever: false,
@@ -209,7 +209,7 @@ fn start_infection(app: &mut App, index: usize) {
             pathogen_name,
             if has_mab { "PRESENT" } else { "ABSENT" },
             index + 1,
-            INFECTION_SEQUENCE.len(),
+            NEONATAL_SEQUENCE.len(),
             tissue_note,
         ),
         Color::Yellow,
@@ -220,12 +220,16 @@ fn handle_input(app: &mut App, key: KeyCode) {
     match key {
         KeyCode::Char('q') | KeyCode::Esc => app.quit = true,
         KeyCode::Char('r') if !app.state.is_active() => {
-            start_infection(app, app.infection_index);
+            // Restart current infection with original tissue
+            start_infection_with_tissue(app, app.infection_index, app.tissue_at_start);
         }
         KeyCode::Char('n') if !app.state.is_active() && app.state.outcome == Outcome::Cleared => {
-            if app.infection_index + 1 < INFECTION_SEQUENCE.len() {
+            if app.infection_index + 1 < NEONATAL_SEQUENCE.len() {
                 app.infection_index += 1;
-                start_infection(app, app.infection_index);
+                // Carry tissue forward with between-infection healing
+                let healed = app.state.tissue_integrity + app.config.tissue.healing_between_infections;
+                let tissue = healed.min(1.0);
+                start_infection_with_tissue(app, app.infection_index, tissue);
             }
         }
         KeyCode::Char(' ') => {
