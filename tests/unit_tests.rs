@@ -408,6 +408,137 @@ fn tissue_takes_neutrophil_collateral_damage() {
     );
 }
 
+// ─── Macrophages ──────────────────────────────────────────────────
+
+#[test]
+fn macrophages_kill_pathogens() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.pathogen_pop = 500.0;
+    state.n_circulating = 0.0;
+    state.n_at_site = 0.0;
+    // macrophages start at resident_count (50)
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+    let initial = state.pathogen_pop;
+    // Run 1 game-hour
+    for _ in 0..3600 {
+        let (new_state, _) = tick(&state, &config, &actions, 1.0);
+        state = new_state;
+    }
+    // Macrophages should have killed some pathogens (base rate 2/cell/hr * 50 = 100/hr)
+    // But pathogen also grows, so just check macrophages had an effect
+    // With zero neutrophils, only macrophages are killing
+    assert!(
+        state.total_kills > 50.0,
+        "Macrophages should kill pathogens: total_kills = {}",
+        state.total_kills
+    );
+}
+
+#[test]
+fn macrophages_cause_less_damage_than_neutrophils() {
+    let config = load_config();
+
+    // Scenario 1: macrophages only (no neutrophils)
+    let mut state_mac = GameState::new_neonatal(&config, "gbs", false);
+    state_mac.pathogen_pop = 200.0;
+    state_mac.n_circulating = 0.0;
+    state_mac.n_at_site = 0.0;
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+    for _ in 0..1800 {
+        let (new_state, _) = tick(&state_mac, &config, &actions, 1.0);
+        state_mac = new_state;
+    }
+    let mac_damage = 1.0 - state_mac.tissue_integrity;
+
+    // Scenario 2: neutrophils at site (same kill capacity, ~50 at site ≈ 50 macrophages)
+    let mut state_neut = GameState::new_neonatal(&config, "gbs", false);
+    state_neut.pathogen_pop = 200.0;
+    state_neut.n_circulating = 0.0;
+    state_neut.n_at_site = 50.0;
+    state_neut.macrophages = 0.0;
+    for _ in 0..1800 {
+        let (new_state, _) = tick(&state_neut, &config, &actions, 1.0);
+        state_neut = new_state;
+    }
+    let neut_damage = 1.0 - state_neut.tissue_integrity;
+
+    assert!(
+        mac_damage < neut_damage,
+        "Macrophage damage ({:.4}) should be less than neutrophil damage ({:.4})",
+        mac_damage,
+        neut_damage
+    );
+}
+
+#[test]
+fn macrophages_replenish_toward_resident_count() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.macrophages = 10.0; // depleted well below resident_count (50)
+    state.pathogen_pop = 1.0;
+    state.n_circulating = 0.0;
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+    let initial_mac = state.macrophages;
+    // Run 1 game-hour
+    for _ in 0..3600 {
+        let (new_state, _) = tick(&state, &config, &actions, 1.0);
+        state = new_state;
+    }
+    assert!(
+        state.macrophages > initial_mac,
+        "Macrophages should replenish: {} -> {}",
+        initial_mac,
+        state.macrophages
+    );
+    assert!(
+        state.macrophages <= config.macrophage.resident_count,
+        "Macrophages should not exceed resident count: {}",
+        state.macrophages
+    );
+}
+
+#[test]
+fn efferocytosis_reduces_neutrophil_passive_damage() {
+    let config = load_config();
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    // With full macrophages (efferocytosis active)
+    let mut state_with = GameState::new_neonatal(&config, "gbs", false);
+    state_with.pathogen_pop = 1.0; // minimal
+    state_with.n_at_site = 1000.0;
+    state_with.n_circulating = 0.0;
+    let (s_with, _) = tick(&state_with, &config, &actions, 60.0);
+
+    // Without macrophages (no efferocytosis)
+    let mut state_without = state_with.clone();
+    state_without.macrophages = 0.0;
+    state_without.tissue_integrity = 1.0;
+    let (s_without, _) = tick(&state_without, &config, &actions, 60.0);
+
+    let damage_with = 1.0 - s_with.tissue_integrity;
+    let damage_without = 1.0 - s_without.tissue_integrity;
+
+    assert!(
+        damage_with < damage_without,
+        "Efferocytosis should reduce damage: with={:.6}, without={:.6}",
+        damage_with,
+        damage_without
+    );
+}
+
 #[test]
 fn tissue_heals_without_damage() {
     let config = load_config();

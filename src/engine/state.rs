@@ -61,6 +61,9 @@ pub struct GameState {
     pub n_circulating: f64,
     pub n_at_site: f64,
 
+    // Macrophages (tissue-resident)
+    pub macrophages: f64,
+
     // Tissue
     pub tissue_integrity: f64,
 
@@ -105,6 +108,7 @@ impl GameState {
             pathogen_id: pathogen_id.to_string(),
             n_circulating: 0.0,
             n_at_site: 0.0,
+            macrophages: config.macrophage.resident_count,
             tissue_integrity,
             maternal_ab: if has_maternal_ab {
                 config.maternal_antibodies.initial_count

@@ -7,6 +7,7 @@ pub struct GameConfig {
     pub bone_marrow: BoneMarrowConfig,
     pub transit: TransitConfig,
     pub neutrophil: NeutrophilConfig,
+    pub macrophage: MacrophageConfig,
     pub tissue: TissueConfig,
     pub fever: FeverConfig,
     pub inflammation: InflammationConfig,
@@ -49,6 +50,16 @@ pub struct NeutrophilConfig {
     pub lifespan_seconds: f64,
     pub kill_rate_base: f64,
     pub kill_rate_opsonized: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MacrophageConfig {
+    pub resident_count: f64,
+    pub kill_rate_base: f64,
+    pub kill_rate_opsonized: f64,
+    pub kill_damage: f64,
+    pub replenish_rate: f64,
+    pub efferocytosis_factor: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

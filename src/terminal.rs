@@ -299,6 +299,7 @@ fn draw(f: &mut Frame, app: &App) {
             Constraint::Length(3), // maternal ab
             Constraint::Length(3), // bone marrow
             Constraint::Length(3), // neutrophils
+            Constraint::Length(3), // macrophages
             Constraint::Length(3), // abilities
             Constraint::Length(3), // net rates
             Constraint::Length(2), // message
@@ -426,6 +427,27 @@ fn draw(f: &mut Frame, app: &App) {
     .block(Block::default().borders(Borders::LEFT | Borders::RIGHT).border_style(Style::default().fg(Color::DarkGray)));
     f.render_widget(neutrophil_widget, chunks[5]);
 
+    // Macrophages
+    let mac_pct = s.macrophages / c.macrophage.resident_count;
+    let mac_kill_hr = if opsonized {
+        c.macrophage.kill_rate_opsonized * s.macrophages
+    } else {
+        c.macrophage.kill_rate_base * s.macrophages
+    };
+    let mut mac_spans: Vec<Span> = vec![
+        Span::styled(" MACROPHAGES ", Style::default().fg(Color::LightGreen).bold()),
+        Span::raw(format!(" {:.0}  ", s.macrophages)),
+    ];
+    mac_spans.extend(make_bar(mac_pct, 10, Color::LightGreen));
+    mac_spans.push(Span::raw(format!(
+        "  Kill: {}/hr  Efferocytosis: {:.0}%",
+        format_number(mac_kill_hr),
+        (c.macrophage.efferocytosis_factor * mac_pct).min(1.0) * 100.0,
+    )));
+    let mac_widget = Paragraph::new(Line::from(mac_spans))
+        .block(Block::default().borders(Borders::LEFT | Borders::RIGHT).border_style(Style::default().fg(Color::DarkGray)));
+    f.render_widget(mac_widget, chunks[6]);
+
     // Abilities
     let fever_style = if app.actions.fever {
         Style::default().fg(Color::Red).bold()
@@ -451,7 +473,7 @@ fn draw(f: &mut Frame, app: &App) {
         Span::raw("  [Up/Down] Surge  [+/-] Speed  [Space] Pause  [Q] Quit"),
     ]))
     .block(Block::default().borders(Borders::LEFT | Borders::RIGHT).border_style(Style::default().fg(Color::DarkGray)));
-    f.render_widget(abilities_widget, chunks[6]);
+    f.render_widget(abilities_widget, chunks[7]);
 
     // Net rates
     let net = s.net_pathogen_rate;
@@ -477,7 +499,7 @@ fn draw(f: &mut Frame, app: &App) {
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray)),
     );
-    f.render_widget(rates_widget, chunks[7]);
+    f.render_widget(rates_widget, chunks[8]);
 
     // Message
     if let Some((msg, color)) = &app.message {
@@ -485,7 +507,7 @@ fn draw(f: &mut Frame, app: &App) {
             format!(" {msg}"),
             Style::default().fg(*color).bold(),
         ));
-        f.render_widget(msg_widget, chunks[8]);
+        f.render_widget(msg_widget, chunks[9]);
     }
 }
 

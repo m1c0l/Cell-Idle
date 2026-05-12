@@ -48,6 +48,21 @@ pub fn tick(
 
     // --- Killing ---
     let opsonized = s.maternal_ab > config.maternal_antibodies.opsonization_threshold;
+
+    // Macrophage killing (clean phagocytosis, minimal collateral)
+    let mut mac_kill_rate = if opsonized {
+        config.macrophage.kill_rate_opsonized
+    } else {
+        config.macrophage.kill_rate_base
+    };
+    if actions.fever {
+        mac_kill_rate *= config.fever.immune_multiplier;
+    }
+    let mac_kills = (mac_kill_rate * s.macrophages * dt / 3600.0).min(s.pathogen_pop);
+    s.pathogen_pop -= mac_kills;
+    s.total_kills += mac_kills;
+
+    // Neutrophil killing (effective but causes collateral damage)
     let mut kill_rate = if opsonized {
         config.neutrophil.kill_rate_opsonized
     } else {
@@ -75,12 +90,13 @@ pub fn tick(
     }
 
     // Rate tracking for display (per hour)
-    s.kill_rate_per_hour = kill_rate * s.n_at_site;
+    let total_kills_this_tick = kills + mac_kills;
+    s.kill_rate_per_hour = kill_rate * s.n_at_site + mac_kill_rate * s.macrophages;
     s.growth_rate_per_hour = growth_rate * s.pathogen_pop * 3600.0;
     s.net_pathogen_rate = s.growth_rate_per_hour - s.kill_rate_per_hour;
 
     // Sign flip detection
-    let pathogen_growing = growth > kills;
+    let pathogen_growing = growth > total_kills_this_tick;
     if s.pathogen_was_growing && !pathogen_growing && s.sign_flip_time.is_none() {
         s.sign_flip_time = Some(s.time);
         events.push(GameEvent::SignFlip { time: s.time });
@@ -99,11 +115,21 @@ pub fn tick(
         s.maternal_ab *= decay;
     }
 
+    // --- Macrophage replenishment (slow return toward resident count) ---
+    let mac_deficit = config.macrophage.resident_count - s.macrophages;
+    if mac_deficit > 0.0 {
+        s.macrophages += config.macrophage.replenish_rate * mac_deficit * dt / 3600.0;
+        s.macrophages = s.macrophages.min(config.macrophage.resident_count);
+    }
+
     // --- Tissue integrity ---
     let pathogen_dmg = config.tissue.pathogen_damage_rate * s.pathogen_pop * dt / 3600.0;
+    // Efferocytosis: macrophages clean up necrotic neutrophils, reducing passive damage
+    let efferocytosis = (config.macrophage.efferocytosis_factor * s.macrophages / config.macrophage.resident_count).min(1.0);
     let neutrophil_passive_dmg =
-        config.tissue.neutrophil_site_damage_rate * s.n_at_site * dt / 3600.0;
+        config.tissue.neutrophil_site_damage_rate * s.n_at_site * (1.0 - efferocytosis) * dt / 3600.0;
     let neutrophil_kill_dmg = config.tissue.neutrophil_kill_damage * kills;
+    let mac_kill_dmg = config.macrophage.kill_damage * mac_kills;
     let fever_dmg = if actions.fever {
         config.fever.damage_rate * dt
     } else {
@@ -118,7 +144,7 @@ pub fn tick(
         inflammation_tissue_mult * config.inflammation.base_damage * dt / 3600.0;
     let healing = config.tissue.healing_rate * (1.0 - s.tissue_integrity) * dt / 3600.0;
 
-    s.tissue_integrity -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + fever_dmg + inflammation_dmg;
+    s.tissue_integrity -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + mac_kill_dmg + fever_dmg + inflammation_dmg;
     s.tissue_integrity += healing;
     s.tissue_integrity = s.tissue_integrity.clamp(0.0, 1.0);
 

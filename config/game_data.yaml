@@ -25,6 +25,14 @@ neutrophil:
   kill_rate_base: 1.0            # kills per cell per game-hour
   kill_rate_opsonized: 5.0       # kills per cell per game-hour (with antibodies)
 
+macrophage:
+  resident_count: 50.0           # tissue-resident macrophages present at start
+  kill_rate_base: 2.0            # kills per cell per game-hour (phagocytosis)
+  kill_rate_opsonized: 8.0       # kills per cell per game-hour (opsonized targets)
+  kill_damage: 0.00005           # per kill — much less than neutrophils (clean phagocytosis)
+  replenish_rate: 0.1            # fraction of deficit per game-hour
+  efferocytosis_factor: 0.5      # at full macrophage count, reduces neutrophil passive damage by 50%
+
 tissue:
   pathogen_damage_rate: 0.00001  # per pathogen per game-hour (fraction of H)
   neutrophil_site_damage_rate: 0.001   # per neutrophil at site per game-hour (ROS/NETosis)
