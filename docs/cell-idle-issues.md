@@ -42,7 +42,7 @@ MVP scope: neonatal stage, bacteria only, innate immunity only (no adaptive, no 
 
 | # | Issue | MVP? | Status |
 |---|---|---|---|
-| 18 | Macrophage stats absent from config (kill rate, lifespan, cost, antigen gen rate). | no | OPEN |
+| 18 | Macrophage stats absent from config (kill rate, lifespan, cost, antigen gen rate). | no | FIXED |
 | 19 | No infection encounter generation system (frequency, selection, rest periods). | **mvp** | FIXED |
 | 20 | NK cells absent from cell roster. | no | OPEN |
 | 21 | No circulating cell pool or transit model. Cells appear at infection site by magic. | **mvp** | FIXED |

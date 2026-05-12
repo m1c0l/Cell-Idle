@@ -25,10 +25,10 @@ The simulation engine is pure math with no I/O. Every function is independently 
 ```rust
 #[test]
 fn pathogen_doubles_at_correct_rate() {
-    // GBS doubling time: 45 min = 2700 game-seconds
+    // GBS doubling time: 20 min = 1200 game-seconds
     let mut pop = 100.0;
-    let rate = f64::ln(2.0) / 2700.0;
-    let dt = 2700.0; // one doubling period
+    let rate = f64::ln(2.0) / 1200.0;
+    let dt = 1200.0; // one doubling period
     pop = step_pathogen(pop, rate, 0.0, dt); // zero kill rate
     assert!((pop - 200.0).abs() < 1.0);
 }
@@ -610,6 +610,7 @@ struct TickSnapshot {
     pathogen_pop: f64,
     n_circulating: f64,
     n_at_site: f64,
+    macrophages: f64,
     tissue_integrity: f64,
     maternal_ab: f64,
     reserve: f64,
@@ -840,10 +841,10 @@ Player B log: {log_b_json}
 
 | Test type | Count (approx) | Runtime | Trigger |
 |---|---|---|---|
-| Unit (simulation core) | ~60-80 | <1 sec | Every commit |
-| Unit (game state, config, serde) | ~20-30 | <1 sec | Every commit |
-| Functional (infection scenarios) | ~20-30 | ~5-10 sec | Every commit |
-| Functional (invariants, fuzzing) | ~10 | ~10-30 sec | Every commit |
+| Unit (simulation core) | 35 (implemented) | <1 sec | Every commit |
+| Unit (game state, config, serde) | included above | <1 sec | Every commit |
+| Functional (infection scenarios) | 13 (implemented) | <1 sec | Every commit |
+| Functional (invariants, fuzzing) | included above | <1 sec | Every commit |
 | LLM biological accuracy | ~5-8 scenarios | ~2 min (API calls) | Config/balance changes |
 | LLM educational value | ~5-8 scenarios | ~2 min | Mechanic changes |
 | LLM game balance | ~3-5 strategy pairs | ~2 min | Balance changes |

@@ -19,12 +19,10 @@ const SPEED_LABELS: &[&str] = &["Paused", "1x", "2x", "5x"];
 
 /// Infection progression: each entry is (pathogen_id, has_maternal_ab)
 const INFECTION_SEQUENCE: &[(&str, bool)] = &[
-    ("gbs", true),                  // tutorial: GBS with maternal Ab
-    ("gbs", false),                 // GBS without maternal Ab — much harder
-    ("e_coli_neonatal", true),      // faster doubling, lower initial pop
-    ("e_coli_neonatal", false),     // E. coli without Ab
-    ("staph_aureus_neonatal", true), // slower but starts at 200
-    ("staph_aureus_neonatal", false),
+    ("gbs", true),              // 1: tutorial — GBS with maternal Ab
+    ("gbs", false),             // 2: GBS without maternal Ab — much harder
+    ("e_coli_neonatal", false), // 3: fast doubling, no Ab, higher starting pop
+    ("staph_aureus_neonatal", false), // 4: high starting pop, no Ab
 ];
 
 pub fn run(config: GameConfig, initial_state: GameState, has_maternal_ab: bool) -> io::Result<()> {

@@ -66,12 +66,12 @@ pathogens:
     overwhelm_threshold: 100000000.0
   e_coli_neonatal:
     display_name: "E. coli (neonatal)"
-    initial_population: 50.0
+    initial_population: 500.0
     replication_rate: 0.000770   # ln(2)/900 — 15min doubling
     overwhelm_threshold: 100000000.0
   staph_aureus_neonatal:
     display_name: "Staph. aureus (neonatal)"
-    initial_population: 200.0
+    initial_population: 1000.0
     replication_rate: 0.000385   # ln(2)/1800 — 30min doubling
     overwhelm_threshold: 100000000.0
 

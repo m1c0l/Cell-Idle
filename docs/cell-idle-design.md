@@ -27,7 +27,7 @@ cell-idle/
 │       ├── simulation.rs            # ODE system, tick update
 │       └── log.rs                   # Infection logging (JSON per run)
 ├── tests/
-│   ├── unit_tests.rs                # 31 fast, deterministic tests
+│   ├── unit_tests.rs                # 35 fast, deterministic tests
 │   └── functional_tests.rs          # 13 full infection scenarios
 ├── logs/                            # JSON infection logs (gitignored)
 └── docs/
@@ -49,12 +49,14 @@ Issue tracker in `cell-idle-issues.md`.
 
 The first playable build. Scope:
 - Neonatal life stage only
-- Bacteria only (GBS)
-- Neutrophils only (no macrophages, dendritic cells, T/B cells)
+- Bacteria only (GBS, E. coli, Staph. aureus)
+- Neutrophils + tissue-resident macrophages (no dendritic cells, T/B cells)
 - Maternal antibodies (opsonization boost, decaying)
 - Bone marrow output with surge and reserve depletion
 - Fever and inflammation abilities
 - Tissue integrity with pathogen damage, immune collateral damage, and healing
+- Tissue carries between infections with between-infection healing
+- 4-infection progression sequence with increasing difficulty
 - Two lose conditions (overwhelmed, tissue failure)
 - Win condition (pathogen population < 1)
 - No lymph node, no adaptive immunity, no memory, no prestige
@@ -123,43 +125,32 @@ Damage rates tuned so that at the critical mid-infection point (P ~10,000-50,000
 ```yaml
 tissue:
   pathogen_damage_rate: 0.00001    # per pathogen per game-hour (%/hr = rate * P)
-  neutrophil_site_damage_rate: 0.0001  # per neutrophil at site per game-hour
-  neutrophil_kill_damage: 0.0001   # per successful kill
+  neutrophil_site_damage_rate: 0.001   # per neutrophil at site per game-hour (ROS/NETosis)
+  neutrophil_kill_damage: 0.0005   # per successful kill (degranulation bystander damage)
   healing_rate: 0.01               # per game-hour, proportional to (1 - H)
-  healing_between_infections: 0.05 # faster healing during rest periods
+  healing_between_infections: 0.05 # 5% heal between infections
 ```
+
+Macrophage efferocytosis reduces neutrophil passive damage by up to 50% (at full resident count), representing cleanup of necrotic neutrophil debris.
 
 **Verification at key moments:**
 
-P = 1,000 (early infection), N_at_site = 500:
+P = 1,000 (early infection), N_at_site = 500, full macrophages (50% efferocytosis):
 - Pathogen damage: 0.00001 * 1000 = 0.01%/hr
-- Neutrophil passive: 0.0001 * 500 = 0.05%/hr
-- Neutrophil kills (~500/hr with opsonization): 0.0001 * 500 = 0.05%/hr
+- Neutrophil passive: 0.001 * 500 * 0.5 (efferocytosis) = 0.25%/hr
+- Neutrophil kills (~500/hr with opsonization): 0.0005 * 500 = 0.25%/hr
+- Macrophage kills (~400/hr opsonized): 0.00005 * 400 = 0.02%/hr
 - Healing (at 95% integrity): 0.01 * 0.05 = 0.05%/hr
-- NET: ~0.06%/hr loss. Barely noticeable. Correct — early infection shouldn't shred tissue.
+- NET: ~0.48%/hr loss. Noticeable — the player sees neutrophil cost early.
 
 P = 50,000 (mid infection), N_at_site = 3,000:
 - Pathogen damage: 0.5%/hr
-- Neutrophil passive: 0.3%/hr
-- Neutrophil kills (~3,000/hr): 0.3%/hr
+- Neutrophil passive: 0.001 * 3000 * 0.5 = 1.5%/hr
+- Neutrophil kills (~3,000/hr): 0.0005 * 3000 = 1.5%/hr
 - Healing (at 80%): 0.01 * 0.2 = 0.2%/hr
-- NET: ~0.9%/hr loss. Meaningful. The tradeoff is real — more neutrophils help kill but cost tissue.
+- NET: ~3.3%/hr loss. Aggressive. The tradeoff is very real at this scale.
 
-P = 50,000, N_at_site = 3,000, fever ON, inflammation HIGH:
-- Pathogen damage: 0.5%/hr * 0.7 (fever slows pathogen) = 0.35%/hr
-- Neutrophil passive: 0.3%/hr * 1.5 (fever boosts activity) = 0.45%/hr
-- Neutrophil kills (~6,750/hr with fever+opsonization): 0.675%/hr
-- Fever flat cost: 0.108%/hr
-- Inflammation: 0.3%/hr (HIGH)
-- Healing: 0.2%/hr
-- NET: ~1.68%/hr loss. Aggressive. 60 hours to death if sustained. The player FEELS the cost.
-
-P dropping toward 0, N_at_site still = 3,000 (cleanup phase):
-- Pathogen damage: ~0%
-- Neutrophil passive: 0.3%/hr — still ticking even though the fight is won
-- Player should dial back neutrophil production or turn off inflammation to stop the bleeding
-
-This creates the intended dynamics: the tissue tradeoff is irrelevant at low P (correct — small infections don't stress the body), significant at mid P (the decision zone), and immune damage persists during cleanup (motivates not over-investing).
+Tissue carries between infections with 5% healing between rounds. Over a 4-infection sequence, cumulative tissue cost from aggressive play creates real pressure by infections 3-4.
 
 ### Bone marrow reserve (specified)
 
@@ -178,28 +169,22 @@ The player sees a "Reserve: 72%" bar. When it hits 0%, output drops to baseline 
 
 Surge is controlled by the player: a slider from 1x to 3x (neonatal max). Higher surge = faster neutrophil production = faster reserve depletion.
 
-### Infection encounter generation (neonatal MVP)
+### Infection progression (neonatal MVP)
 
-```yaml
-encounters:
-  neonatal:
-    first_infection:
-      pathogen: gbs
-      delay_after_start: 0           # immediate — the tutorial
-      maternal_ab_chance: 0.7        # 70% chance mother had GBS antibodies
-    subsequent:
-      rest_period_hours: 2           # game-hours between infections
-      pool: [gbs, e_coli_neonatal, staph_aureus_neonatal]
-      selection: random_weighted
-    max_concurrent: 1                # neonatal stage: one infection at a time
-```
+Fixed 4-infection sequence with increasing difficulty:
+
+| # | Pathogen | Maternal Ab | Starting pop | Notes |
+|---|----------|------------|-------------|-------|
+| 1 | GBS | Yes | 100 | Tutorial — opsonized macrophages + neutrophils clear easily |
+| 2 | GBS | No | 100 | Same pathogen, no Ab — much harder without opsonization |
+| 3 | E. coli | No | 500 | Faster doubling (15min), higher starting pop |
+| 4 | Staph. aureus | No | 1000 | Highest starting pop, requires full toolkit |
 
 Between infections:
-- No pathogen, no immune activation needed
-- Healing occurs at the accelerated between-infections rate (5%/hr at max damage vs 1%/hr during infection)
-- Bone marrow reserve regenerates
-- Player can adjust allocation in preparation
-- Next infection starts automatically after rest period
+- Tissue carries over with 5% between-infection healing
+- Bone marrow reserve resets to full
+- Neutrophil pools reset (new infection site)
+- Player presses [N] to advance, [R] to retry current infection
 
 ### Neonatal MVP simulation engine
 
@@ -210,12 +195,13 @@ State variables:
   P                  pathogen population (f64)
   N_circulating      neutrophils in bloodstream (f64)
   N_at_site          neutrophils at infection site (f64)
+  Mac                macrophages at site (f64, tissue-resident)
   H                  tissue integrity, 0.0 to 1.0 (f64)
   M_ab               maternal antibody count (f64)
   R                  bone marrow reserve (f64)
 
 Player controls:
-  surge_level        1.0 to max_surge_multiplier (f64)
+  surge_level        0.0 to max_surge_multiplier (f64, default 0)
   fever              bool
   inflammation       enum { Low, Medium, High }
 
@@ -239,11 +225,17 @@ Per tick (dt in game-seconds):
 
   # Opsonization check
   opsonized = M_ab > OPSONIZATION_THRESHOLD
+
+  # Macrophage killing (clean phagocytosis, minimal collateral)
+  mac_kill_rate = if opsonized { mac_kill_opsonized } else { mac_kill_base }
+  if fever { mac_kill_rate *= fever_immune_multiplier }
+  mac_kills = min(mac_kill_rate * Mac * dt / 3600, P)
+  P -= mac_kills
+
+  # Neutrophil killing (effective but causes collateral damage)
   kill_rate = if opsonized { kill_rate_opsonized } else { kill_rate_base }
   if fever { kill_rate *= fever_immune_multiplier }
-
-  # Killing
-  kills = min(kill_rate * N_at_site * dt / 3600, P)   # can't kill more than exist
+  kills = min(kill_rate * N_at_site * dt / 3600, P)
   P -= kills
 
   # Pathogen growth
@@ -255,17 +247,24 @@ Per tick (dt in game-seconds):
   # Neutrophil death (lifespan)
   N_at_site -= N_at_site * (dt / lifespan_seconds)
 
+  # Macrophage replenishment (slow return toward resident count)
+  mac_deficit = resident_count - Mac
+  if mac_deficit > 0:
+    Mac += replenish_rate * mac_deficit * dt / 3600
+
   # Maternal antibody decay
   M_ab *= exp(-ln(2) / (halflife_days * 86400) * dt)
 
   # Tissue integrity
   pathogen_dmg = pathogen_damage_rate * P * dt / 3600
-  neutrophil_passive_dmg = neutrophil_site_damage_rate * N_at_site * dt / 3600
+  efferocytosis = min(efferocytosis_factor * Mac / resident_count, 1.0)
+  neutrophil_passive_dmg = neutrophil_site_damage_rate * N_at_site * (1 - efferocytosis) * dt / 3600
   neutrophil_kill_dmg = neutrophil_kill_damage * kills
+  mac_kill_dmg = mac_kill_damage * mac_kills
   fever_dmg = if fever { fever_damage_rate * dt } else { 0 }
   inflammation_dmg = inflammation_tissue_mult * base_inflammation_damage * dt / 3600
   healing = healing_rate * (1.0 - H) * dt / 3600
-  H -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + fever_dmg + inflammation_dmg
+  H -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + mac_kill_dmg + fever_dmg + inflammation_dmg
   H += healing
   H = clamp(H, 0.0, 1.0)
 
@@ -285,32 +284,32 @@ Simplified from the full display — only shows what exists in the MVP:
 
 ```
 ╔══════════════════════════════════════════════════════════════════════╗
-║  CELL IDLE                     Neonatal · Hour 4:30         ║
-║                                                     Speed: 1x [▶] ║
+║  CELL IDLE                     Neonatal · Hour 4:30   Speed: 1x    ║
 ╠══════════════════════════════════════════════════════════════════════╣
 ║                                                                    ║
 ║  PATHOGEN: Group B Streptococcus                                   ║
-║  Population: 2,340       ▲ doubling every 45min                    ║
+║  Population: 2,340       ▲ doubling every 20min                    ║
 ║  ██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  2% to overwhelm             ║
 ║                                                                    ║
 ║  TISSUE INTEGRITY                                                  ║
-║  ██████████████████████████████████░░  93%  (-0.1%/hr)             ║
+║  ██████████████████████████████████░░  93%                         ║
 ║                                                                    ║
 ║  MATERNAL ANTIBODIES                                               ║
-║  ████████████████████████████████████  98%  (t½ = 21 days)         ║
-║  Opsonization: ACTIVE (neutrophil kill rate 5x)                    ║
+║  ████████████████████████████████████  98%  Opsonization: ACTIVE   ║
 ║                                                                    ║
 ║  ── BONE MARROW ───────────────────────────────────────────────── ║
 ║  Output: 12/sec  [surge: ██████░░░░ 1.5x]     Reserve: ████ 89%   ║
 ║                                                                    ║
 ║  ── NEUTROPHILS ───────────────────────────────────────────────── ║
-║  Circulating:  1,800     At site:    620                           ║
-║  Arriving:     ~180/hr   Kill rate:  3,100/hr                      ║
+║  Circulating:  1,800     At site:    620     Arriving: ~180/hr     ║
+║                                                                    ║
+║  ── MACROPHAGES ───────────────────────────────────────────────── ║
+║  50  ██████████  Kill: 400/hr  Efferocytosis: 50%                  ║
 ║                                                                    ║
 ║  ── ABILITIES ─────────────────────────────────────────────────── ║
-║  [F] Fever: OFF        [I] Inflammation: LOW                       ║
+║  [F] Fever: OFF   [I] Inflammation: LOW   [Up/Down] Surge         ║
 ║                                                                    ║
-║  Kill rate: 3,100/hr   Growth: 3,600/hr   NET: ▲ +500/hr          ║
+║  Kill rate: 3,500/hr   Growth: 3,600/hr   NET: ▲ +100/hr          ║
 ╚══════════════════════════════════════════════════════════════════════╝
 ```
 
@@ -432,10 +431,13 @@ Available from the start.
 
 Unlocked after surviving N infections with innate alone, or after first "barely survived" infection.
 
-**Macrophages**
-- Slower to produce, longer-lived than neutrophils
-- Kill pathogens AND generate antigen signal when they do
-- Dual purpose: combat unit + resource generator for the lymph node
+**Macrophages** (implemented in neonatal MVP as combat-only; antigen generation deferred to Phase 2)
+- Tissue-resident: 50 present at birth, no transit delay
+- Kill via clean phagocytosis — 10x less tissue damage per kill than neutrophils
+- Kill rate boosted by opsonization (2→8/hr per cell)
+- Efferocytosis: clear necrotic neutrophil debris, reducing neutrophil passive tissue damage by up to 50%
+- Slowly replenish toward resident count (10% of deficit per hour)
+- In Phase 2: also generate antigen signal when killing, becoming dual combat + resource generator
 
 **Dendritic cells**
 - Don't kill pathogens at all
@@ -588,29 +590,25 @@ Starting conditions:
 ```yaml
 gbs:
   initial_population: 100
-  doubling_time: 2700        # 45 minutes (game-seconds)
+  replication_rate: 0.000578  # ln(2)/1200 — 20min doubling
   overwhelm_threshold: 1e8
-  tissue_damage_rate: 0.001
 ```
 
-With maternal antibodies (easy tutorial):
+With maternal antibodies (tutorial, infection 1):
 ```
-t=0:     Bacteria: 1e2    Neutrophils at site: 0
-t=30m:   Bacteria: 2e2    Neutrophils arriving, opsonization active (5x kill)
-t=2hr:   Bacteria: 8e2    Kill rate approaching growth rate
-t=4hr:   SIGN FLIP        Kill > growth. Winning.
-t=8-10hr: Cleared.        Tissue integrity: ~92%
+t=0:     Bacteria: 1e2    Macrophages: 50 (opsonized, 400 kills/hr)
+         Surge defaults to 0x — player must increase to produce neutrophils
+t=4min:  SIGN FLIP        Macrophages + early neutrophils overtake growth
+t=15min: Cleared.         Tissue integrity: ~98%
 ```
 
-Without maternal antibodies (hard tutorial):
+Without maternal antibodies (infection 2):
 ```
-t=0:     Bacteria: 1e2    No opsonization — neutrophils at 1x kill rate
-t=2hr:   Bacteria: 1.5e3  Kill rate far below growth rate. Losing.
-t=6hr:   Bacteria: 8e4    Bacteremia. Player must activate fever, max inflammation.
-t=8hr:   Bacteria: 2e5    Bone marrow reserves depleting.
-t=10hr:  CRITICAL — either sign flip happens or reserves run out and bacteria win
-t=12-16hr: Cleared (barely) or overwhelmed.
-         Tissue integrity: 60-70% if survived.
+t=0:     Bacteria: 1e2    Macrophages: 50 (base rate, 100 kills/hr)
+         20min doubling → growth outpaces macrophages alone at this pop
+t=5-10m: Bacteria climbing. Player must surge + use fever/inflammation.
+t=15-20m: SIGN FLIP if player responded promptly
+t=30-45m: Cleared. Tissue integrity: ~85-90% depending on strategy.
 ```
 
 The difference between these two scenarios teaches why maternal antibodies matter — not through text, but through the experience of needing them.
@@ -925,12 +923,21 @@ pathogens:
   gbs:
     type: bacteria
     display_name: "Group B Streptococcus"
-    replication_rate: 0.000257       # ln(2)/2700 — 45min doubling
+    replication_rate: 0.000578       # ln(2)/1200 — 20min doubling
     initial_population: 100
     overwhelm_threshold: 1e8
-    tissue_damage_per_pathogen: 0.000001
     available_life_stages: [neonatal]
-  # ... more pathogens
+  e_coli_neonatal:
+    display_name: "E. coli (neonatal)"
+    initial_population: 500
+    replication_rate: 0.000770       # ln(2)/900 — 15min doubling
+    overwhelm_threshold: 1e8
+  staph_aureus_neonatal:
+    display_name: "Staph. aureus (neonatal)"
+    initial_population: 1000
+    replication_rate: 0.000385       # ln(2)/1800 — 30min doubling
+    overwhelm_threshold: 1e8
+  # ... more pathogens (later stages)
 
 cells:
   neutrophil:
