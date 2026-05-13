@@ -572,6 +572,7 @@ fn tissue_clamps_to_zero() {
         fever: true,
         inflammation: Inflammation::High,
         surge_level: 1.0,
+        ..Default::default()
     };
     let (new_state, _) = tick(&state, &config, &actions, 3600.0);
     assert!(
@@ -718,6 +719,7 @@ fn tissue_failure_at_zero_integrity() {
         fever: true,
         inflammation: Inflammation::High,
         surge_level: 1.0,
+        ..Default::default()
     };
     let (new_state, events) = tick(&state, &config, &actions, 3600.0);
     assert_eq!(new_state.outcome, Outcome::TissueFailure);
@@ -783,5 +785,286 @@ fn reserve_depleted_event_fires() {
     assert!(
         events.iter().any(|e| matches!(e, GameEvent::ReserveDepleted { .. })),
         "Should fire ReserveDepleted event"
+    );
+}
+
+// ─── Dendritic cells ──────────────────────────────────────────────
+
+#[test]
+fn dc_allocation_splits_bone_marrow_output() {
+    let config = load_config();
+    let state = GameState::new_neonatal(&config, "gbs", false);
+    let actions_no_dc = PlayerActions {
+        surge_level: 1.0,
+        dc_fraction: 0.0,
+        ..Default::default()
+    };
+    let actions_half_dc = PlayerActions {
+        surge_level: 1.0,
+        dc_fraction: 0.5,
+        ..Default::default()
+    };
+
+    let (s_no_dc, _) = tick(&state, &config, &actions_no_dc, 1.0);
+    let (s_half_dc, _) = tick(&state, &config, &actions_half_dc, 1.0);
+
+    // With 50% DC allocation, neutrophil production should be ~half
+    assert!(
+        s_half_dc.n_circulating < s_no_dc.n_circulating * 0.6,
+        "50% DC should produce fewer neutrophils: no_dc={:.1}, half_dc={:.1}",
+        s_no_dc.n_circulating,
+        s_half_dc.n_circulating
+    );
+    // DCs should be produced
+    assert!(
+        s_half_dc.dc_at_site > 0.0,
+        "DCs should be produced with dc_fraction > 0"
+    );
+    assert_eq!(s_no_dc.dc_at_site, 0.0, "No DCs without allocation");
+}
+
+#[test]
+fn dc_collect_antigen_proportional_to_pathogen() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.dc_at_site = 100.0;
+    state.pathogen_pop = 10000.0;
+    state.n_circulating = 0.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let (new_state, _) = tick(&state, &config, &actions, 60.0);
+    assert!(
+        new_state.antigen_delivered > 0.0,
+        "DCs should collect antigen: {:.4}",
+        new_state.antigen_delivered
+    );
+}
+
+#[test]
+fn dc_migrate_away_from_site() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.dc_at_site = 100.0;
+    state.pathogen_pop = 10000.0;
+    state.n_circulating = 0.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let initial_dc = state.dc_at_site;
+    let (new_state, _) = tick(&state, &config, &actions, 60.0);
+    assert!(
+        new_state.dc_at_site < initial_dc,
+        "DCs should migrate away: {:.1} -> {:.1}",
+        initial_dc,
+        new_state.dc_at_site
+    );
+}
+
+// ─── Lymph node matchmaking ───────────────────────────────────────
+
+#[test]
+fn t_cell_activates_with_enough_antigen() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.pathogen_pop = 1000.0;
+    state.dc_at_site = 500.0;
+    state.n_circulating = 0.0;
+    // Pre-load antigen close to threshold so activation triggers quickly
+    state.antigen_delivered = 400.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let mut s = state;
+    let mut activated = false;
+    for _ in 0..7200 {
+        let (new_state, events) = tick(&s, &config, &actions, 1.0);
+        s = new_state;
+        if events.iter().any(|e| matches!(e, GameEvent::TCellActivated { .. })) {
+            activated = true;
+            break;
+        }
+        if !s.is_active() {
+            break;
+        }
+    }
+    assert!(activated, "T cell should activate with DCs collecting antigen (antigen={:.1})", s.antigen_delivered);
+    assert!(s.t_cell_activated, "t_cell_activated should be true");
+    assert!(s.cd4_count > 0.0, "CD4 count should be initialized");
+    assert!(s.cd8_count > 0.0, "CD8 count should be initialized");
+}
+
+#[test]
+fn t_cell_does_not_activate_without_antigen() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.pathogen_pop = 100.0;
+    state.dc_at_site = 0.0;
+    state.n_circulating = 0.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    // Run briefly — no DCs, no antigen, no activation
+    let mut s = state;
+    for _ in 0..600 {
+        let (new_state, _) = tick(&s, &config, &actions, 1.0);
+        s = new_state;
+        if !s.is_active() { break; }
+    }
+    assert!(!s.t_cell_activated, "T cell should not activate without DCs");
+}
+
+// ─── Clonal expansion ─────────────────────────────────────────────
+
+#[test]
+fn clonal_expansion_doubles_t_cells() {
+    let config = load_config();
+    // Test the expansion math directly: growth_factor = ln(2)/doubling_time * dt
+    // After one doubling_time, (1 + growth_factor)^steps should ≈ 2.0
+    let doubling_time = config.t_cell.doubling_time; // 28800 game-seconds
+    let dt = 1.0;
+    let steps = doubling_time as usize;
+
+    let mut cd4 = 1.0_f64;
+    let mut cd8 = 1.0_f64;
+    let growth_factor = f64::ln(2.0) / doubling_time * dt;
+    for _ in 0..steps {
+        cd4 *= 1.0 + growth_factor;
+        cd8 *= 1.0 + growth_factor;
+    }
+
+    assert!(
+        (cd4 - 2.0).abs() < 0.05,
+        "CD4 should double in one doubling_time: got {:.3}",
+        cd4
+    );
+    assert!(
+        (cd8 - 2.0).abs() < 0.05,
+        "CD8 should double in one doubling_time: got {:.3}",
+        cd8
+    );
+
+    // Also verify via a few ticks through the simulation engine
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.t_cell_activated = true;
+    state.cd4_count = 100.0;
+    state.cd8_count = 100.0;
+    state.pathogen_pop = 0.5; // will clear immediately
+    let actions = PlayerActions { surge_level: 0.0, ..Default::default() };
+    let (new_state, _) = tick(&state, &config, &actions, 3600.0);
+    // After 1 hour (3600s), growth = (1 + ln2/28800)^3600 ≈ e^(ln2 * 3600/28800) = 2^(1/8) ≈ 1.0905
+    // But infection clears, so cd4/cd8 won't grow (is_active check happens at end)
+    // Actually the growth happens before win/lose checks, so it should grow during this tick
+    assert!(
+        new_state.cd4_count > state.cd4_count,
+        "CD4 should grow during tick: {:.2} -> {:.2}",
+        state.cd4_count,
+        new_state.cd4_count
+    );
+}
+
+// ─── CD4 helper buff ──────────────────────────────────────────────
+
+#[test]
+fn cd4_buff_increases_kill_rate() {
+    let config = load_config();
+
+    // Without CD4
+    let mut state_no = GameState::new_neonatal(&config, "gbs", false);
+    state_no.n_at_site = 1000.0;
+    state_no.pathogen_pop = 100000.0;
+    state_no.n_circulating = 0.0;
+    state_no.cd4_count = 0.0;
+    state_no.t_cell_activated = false;
+
+    // With CD4
+    let mut state_cd4 = state_no.clone();
+    state_cd4.cd4_count = 1000.0;
+    state_cd4.t_cell_activated = true;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let (s_no, _) = tick(&state_no, &config, &actions, 60.0);
+    let (s_cd4, _) = tick(&state_cd4, &config, &actions, 60.0);
+
+    assert!(
+        s_cd4.pathogen_pop < s_no.pathogen_pop,
+        "CD4 buff should increase kills: no_cd4 pop={:.0}, with_cd4 pop={:.0}",
+        s_no.pathogen_pop,
+        s_cd4.pathogen_pop
+    );
+}
+
+// ─── CD8 cytotoxic killing ────────────────────────────────────────
+
+#[test]
+fn cd8_kills_pathogens() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.pathogen_pop = 10000.0;
+    state.n_at_site = 0.0;
+    state.n_circulating = 0.0;
+    state.macrophages = 0.0;
+    state.t_cell_activated = true;
+    state.cd4_count = 0.0;
+    state.cd8_count = 100.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let initial_pop = state.pathogen_pop;
+    let (new_state, _) = tick(&state, &config, &actions, 3600.0);
+
+    // CD8 kill rate: 10/cell/hr * 100 cells = 1000/hr
+    let kills = initial_pop - new_state.pathogen_pop + config.pathogens["gbs"].replication_rate * initial_pop * 3600.0;
+    assert!(
+        new_state.total_kills > 500.0,
+        "CD8 should kill pathogens: total_kills={:.0}",
+        new_state.total_kills
+    );
+}
+
+#[test]
+fn cd8_kills_cause_tissue_damage() {
+    let config = load_config();
+    let mut state = GameState::new_neonatal(&config, "gbs", false);
+    state.pathogen_pop = 50000.0;
+    state.n_at_site = 0.0;
+    state.n_circulating = 0.0;
+    state.macrophages = 0.0;
+    state.t_cell_activated = true;
+    state.cd4_count = 0.0;
+    state.cd8_count = 500.0;
+
+    let actions = PlayerActions {
+        surge_level: 0.0,
+        ..Default::default()
+    };
+
+    let (new_state, _) = tick(&state, &config, &actions, 3600.0);
+
+    // CD8 tissue damage: 0.001 per kill, with 500 CD8 at 10 kills/hr = 5000 kills/hr
+    // Expected tissue damage from CD8 alone: 0.001 * 5000 = 5.0 — capped at pop
+    assert!(
+        new_state.tissue_integrity < 1.0,
+        "CD8 kills should cause tissue damage: TI={:.4}",
+        new_state.tissue_integrity
     );
 }

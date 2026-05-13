@@ -33,7 +33,53 @@ pub fn tick(
         }
     }
 
-    s.n_circulating += current_output * dt;
+    // Split output between neutrophils and dendritic cells
+    let dc_frac = actions.dc_fraction.clamp(0.0, 1.0);
+    let neutrophil_output = current_output * (1.0 - dc_frac);
+    let dc_output = current_output * dc_frac;
+
+    s.n_circulating += neutrophil_output * dt;
+
+    // --- Dendritic cell production and antigen delivery ---
+    // DCs go directly to infection site (simplified: no transit delay for DCs)
+    s.dc_at_site += dc_output * dt;
+    // DCs collect antigen proportional to pathogen population
+    if s.dc_at_site > 0.0 && s.pathogen_pop > 0.0 {
+        let antigen_collected = config.dendritic.antigen_collection_rate
+            * s.dc_at_site
+            * s.pathogen_pop.ln().max(0.0)  // log scale: diminishing returns at high pop
+            * dt / 3600.0;
+        s.antigen_delivered += antigen_collected;
+        // DCs are consumed as they migrate to lymph node
+        let dcs_migrating = s.dc_at_site * dt / config.dendritic.migration_time;
+        s.dc_at_site -= dcs_migrating;
+        s.dc_at_site = s.dc_at_site.max(0.0);
+    }
+
+    // --- Lymph node matchmaking ---
+    if !s.t_cell_activated && s.antigen_delivered > 0.0 {
+        let match_prob = config.lymph_node.base_match_probability
+            * (s.antigen_delivered / config.dendritic.antigen_per_dc).min(100.0); // antigen boosts probability
+        let screenings = config.lymph_node.base_throughput * dt / 3600.0;
+        // Probability of at least one match this tick
+        // Deterministic: activate when enough antigen accumulates
+        // Expected matches per tick = screenings * match_prob
+        let expected_matches = screenings * match_prob;
+        if expected_matches > 0.001 || s.antigen_delivered > config.dendritic.antigen_per_dc * 50.0 {
+            // Enough antigen has been delivered — activation happens
+            s.t_cell_activated = true;
+            s.cd4_count = 10.0;
+            s.cd8_count = 10.0;
+            events.push(GameEvent::TCellActivated { time: s.time });
+        }
+    }
+
+    // --- T cell clonal expansion ---
+    if s.t_cell_activated {
+        let growth_factor = f64::ln(2.0) / config.t_cell.doubling_time * dt;
+        s.cd4_count *= 1.0 + growth_factor;
+        s.cd8_count *= 1.0 + growth_factor;
+    }
 
     // --- Transit to site ---
     let inflammation_mult = match actions.inflammation {
@@ -49,6 +95,10 @@ pub fn tick(
     // --- Killing ---
     let opsonized = s.maternal_ab > config.maternal_antibodies.opsonization_threshold;
 
+    // CD4 helper T cell buff: global kill multiplier
+    let cd4_buff = (1.0 + config.t_cell.cd4_kill_multiplier * s.cd4_count)
+        .min(config.t_cell.cd4_max_multiplier);
+
     // Macrophage killing (clean phagocytosis, minimal collateral)
     let mut mac_kill_rate = if opsonized {
         config.macrophage.kill_rate_opsonized
@@ -58,6 +108,7 @@ pub fn tick(
     if actions.fever {
         mac_kill_rate *= config.fever.immune_multiplier;
     }
+    mac_kill_rate *= cd4_buff;
     let mac_kills = (mac_kill_rate * s.macrophages * dt / 3600.0).min(s.pathogen_pop);
     s.pathogen_pop -= mac_kills;
     s.total_kills += mac_kills;
@@ -71,9 +122,15 @@ pub fn tick(
     if actions.fever {
         kill_rate *= config.fever.immune_multiplier;
     }
+    kill_rate *= cd4_buff;
     let kills = (kill_rate * s.n_at_site * dt / 3600.0).min(s.pathogen_pop);
     s.pathogen_pop -= kills;
     s.total_kills += kills;
+
+    // CD8 cytotoxic T cell killing (direct, with tissue cost)
+    let cd8_kills = (config.t_cell.cd8_kill_rate * s.cd8_count * dt / 3600.0).min(s.pathogen_pop);
+    s.pathogen_pop -= cd8_kills;
+    s.total_kills += cd8_kills;
 
     // --- Pathogen growth ---
     let mut growth_rate = config.pathogens[&s.pathogen_id].replication_rate;
@@ -90,8 +147,9 @@ pub fn tick(
     }
 
     // Rate tracking for display (per hour)
-    let total_kills_this_tick = kills + mac_kills;
-    s.kill_rate_per_hour = kill_rate * s.n_at_site + mac_kill_rate * s.macrophages;
+    let total_kills_this_tick = kills + mac_kills + cd8_kills;
+    s.kill_rate_per_hour = kill_rate * s.n_at_site + mac_kill_rate * s.macrophages
+        + config.t_cell.cd8_kill_rate * s.cd8_count;
     s.growth_rate_per_hour = growth_rate * s.pathogen_pop * 3600.0;
     s.net_pathogen_rate = s.growth_rate_per_hour - s.kill_rate_per_hour;
 
@@ -130,6 +188,7 @@ pub fn tick(
         config.tissue.neutrophil_site_damage_rate * s.n_at_site * (1.0 - efferocytosis) * dt / 3600.0;
     let neutrophil_kill_dmg = config.tissue.neutrophil_kill_damage * kills;
     let mac_kill_dmg = config.macrophage.kill_damage * mac_kills;
+    let cd8_kill_dmg = config.t_cell.cd8_tissue_damage * cd8_kills;
     let fever_dmg = if actions.fever {
         config.fever.damage_rate * dt
     } else {
@@ -144,7 +203,7 @@ pub fn tick(
         inflammation_tissue_mult * config.inflammation.base_damage * dt / 3600.0;
     let healing = config.tissue.healing_rate * (1.0 - s.tissue_integrity) * dt / 3600.0;
 
-    s.tissue_integrity -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + mac_kill_dmg + fever_dmg + inflammation_dmg;
+    s.tissue_integrity -= pathogen_dmg + neutrophil_passive_dmg + neutrophil_kill_dmg + mac_kill_dmg + cd8_kill_dmg + fever_dmg + inflammation_dmg;
     s.tissue_integrity += healing;
     s.tissue_integrity = s.tissue_integrity.clamp(0.0, 1.0);
 

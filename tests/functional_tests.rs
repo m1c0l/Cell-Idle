@@ -16,6 +16,7 @@ fn neonatal_gbs_with_maternal_ab_clears() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 24.0 * 3600.0; // 24 game-hours
@@ -51,6 +52,7 @@ fn neonatal_gbs_without_maternal_ab_is_harder() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 24.0 * 3600.0;
@@ -86,6 +88,7 @@ fn no_immune_response_means_overwhelmed() {
         surge_level: 0.0, // minimal production (still baseline due to reserve=0 logic)
         fever: false,
         inflammation: Inflammation::Low,
+        ..Default::default()
     };
     // Actually, surge_level=0 means output = baseline * 0 = 0, but only if reserve is empty.
     // surge_level < 1.0 means surplus is negative, which means no drain.
@@ -103,6 +106,7 @@ fn no_immune_response_means_overwhelmed() {
         surge_level: 0.0,
         fever: false,
         inflammation: Inflammation::Low,
+        ..Default::default()
     };
 
     let (final_state, _) = run_infection(&state, &config, &zero_actions, dt, max_time);
@@ -127,6 +131,7 @@ fn max_aggression_causes_tissue_failure() {
         surge_level: 3.0,
         fever: true,
         inflammation: Inflammation::High,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 48.0 * 3600.0;
@@ -156,6 +161,7 @@ fn sign_flip_occurs_with_maternal_ab() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 24.0 * 3600.0;
@@ -184,6 +190,7 @@ fn sign_flip_later_without_maternal_ab() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 24.0 * 3600.0;
@@ -228,6 +235,7 @@ fn reactive_strategy_beats_static() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let (static_result, _) = run_infection(&state, &config, &static_actions, dt, max_time);
 
@@ -242,6 +250,7 @@ fn reactive_strategy_beats_static() {
                     surge_level: 2.5,
                     fever: false,
                     inflammation: Inflammation::High,
+                    ..Default::default()
                 }
             } else {
                 // Winning — dial back to save tissue
@@ -249,6 +258,7 @@ fn reactive_strategy_beats_static() {
                     surge_level: 1.0,
                     fever: false,
                     inflammation: Inflammation::Low,
+                    ..Default::default()
                 }
             }
         },
@@ -279,6 +289,7 @@ fn tissue_never_exceeds_bounds() {
         surge_level: 3.0,
         fever: true,
         inflammation: Inflammation::High,
+        ..Default::default()
     };
     let dt = 2.0;
 
@@ -305,6 +316,7 @@ fn pathogen_never_negative() {
         surge_level: 3.0,
         fever: true,
         inflammation: Inflammation::High,
+        ..Default::default()
     };
     let dt = 2.0;
 
@@ -353,6 +365,7 @@ fn simulation_deterministic() {
         surge_level: 2.0,
         fever: false,
         inflammation: Inflammation::Medium,
+        ..Default::default()
     };
     let dt = 2.0;
     let max_time = 24.0 * 3600.0;
@@ -380,6 +393,7 @@ fn all_three_outcomes_reachable() {
             surge_level: 2.0,
             inflammation: Inflammation::Medium,
             fever: false,
+            ..Default::default()
         },
         dt,
         max_time,
@@ -396,6 +410,7 @@ fn all_three_outcomes_reachable() {
             surge_level: 1.0,
             inflammation: Inflammation::Low,
             fever: false,
+            ..Default::default()
         },
         dt,
         max_time,
@@ -418,6 +433,7 @@ fn all_three_outcomes_reachable() {
             surge_level: 3.0,
             inflammation: Inflammation::High,
             fever: true,
+            ..Default::default()
         },
         dt,
         max_time,
@@ -454,4 +470,181 @@ fn bone_marrow_output_never_negative() {
             break;
         }
     }
+}
+
+// ─── Childhood: adaptive immunity scenarios ───────────────────────
+
+#[test]
+fn childhood_pathogen_clearable_with_adaptive_immunity() {
+    let mut config = load_config();
+    // Apply childhood bone marrow config (as the game does on stage transition)
+    if let Some(childhood_bm) = config.childhood_bone_marrow.clone() {
+        config.bone_marrow = childhood_bm;
+    }
+    let state = GameState::new_neonatal(&config, "strep_pneumoniae", false);
+
+    // Strategy: moderate innate containment + DC investment for adaptive ramp
+    let (final_state, _) = run_infection_dynamic(
+        &state,
+        &config,
+        |s| {
+            if !s.t_cell_activated {
+                // Early: contain with moderate innate, invest in DCs
+                PlayerActions {
+                    surge_level: 2.0,
+                    fever: false,
+                    inflammation: Inflammation::Medium,
+                    dc_fraction: 0.25,
+                }
+            } else if s.cd4_count < 50.0 {
+                // T cells ramping — hold with innate, stop DC investment
+                PlayerActions {
+                    surge_level: 2.0,
+                    fever: false,
+                    inflammation: Inflammation::Medium,
+                    dc_fraction: 0.0,
+                }
+            } else {
+                // T cells strong — ease off innate to save tissue
+                PlayerActions {
+                    surge_level: 1.0,
+                    fever: false,
+                    inflammation: Inflammation::Low,
+                    dc_fraction: 0.0,
+                }
+            }
+        },
+        2.0,
+        48.0 * 3600.0,
+    );
+
+    assert_eq!(
+        final_state.outcome,
+        Outcome::Cleared,
+        "Childhood pathogen should be clearable with adaptive immunity. Pop={:.0}, TI={:.3}, time={:.0}s",
+        final_state.pathogen_pop,
+        final_state.tissue_integrity,
+        final_state.time
+    );
+}
+
+#[test]
+fn dc_allocation_speeds_t_cell_activation() {
+    let config = load_config();
+
+    // With DC allocation
+    let state_dc = GameState::new_neonatal(&config, "strep_pneumoniae", false);
+    let (result_dc, _) = run_infection_dynamic(
+        &state_dc,
+        &config,
+        |_| PlayerActions {
+            surge_level: 1.0,
+            fever: false,
+            inflammation: Inflammation::Medium,
+            dc_fraction: 0.5,
+        },
+        2.0,
+        48.0 * 3600.0,
+    );
+
+    // Without DC allocation
+    let state_no_dc = GameState::new_neonatal(&config, "strep_pneumoniae", false);
+    let (result_no_dc, _) = run_infection_dynamic(
+        &state_no_dc,
+        &config,
+        |_| PlayerActions {
+            surge_level: 1.0,
+            fever: false,
+            inflammation: Inflammation::Medium,
+            dc_fraction: 0.0,
+        },
+        2.0,
+        48.0 * 3600.0,
+    );
+
+    // With DCs, T cells should activate (or activate earlier)
+    assert!(
+        result_dc.t_cell_activated,
+        "T cells should activate with DC allocation"
+    );
+    // Without DCs, T cells should NOT activate (no antigen delivery)
+    assert!(
+        !result_no_dc.t_cell_activated,
+        "T cells should not activate without DC allocation"
+    );
+}
+
+#[test]
+fn childhood_invariants_hold() {
+    let config = load_config();
+    let state = GameState::new_neonatal(&config, "strep_pneumoniae", false);
+    let actions = PlayerActions {
+        surge_level: 3.0,
+        fever: true,
+        inflammation: Inflammation::High,
+        dc_fraction: 0.5,
+    };
+
+    let mut s = state;
+    for _ in 0..50000 {
+        let (new_state, _) = tick(&s, &config, &actions, 2.0);
+        assert!(new_state.tissue_integrity >= 0.0 && new_state.tissue_integrity <= 1.0);
+        assert!(new_state.pathogen_pop >= 0.0);
+        assert!(new_state.dc_at_site >= 0.0);
+        assert!(new_state.antigen_delivered >= 0.0);
+        assert!(new_state.cd4_count >= 0.0);
+        assert!(new_state.cd8_count >= 0.0);
+        s = new_state;
+        if !s.is_active() { break; }
+    }
+}
+
+/// Validates that T cells activate, grow via clonal expansion, and contribute
+/// kills during a real infection. This catches the original bug where T cells
+/// activated but never grew beyond ~1 cell due to an 8-hour doubling time.
+#[test]
+fn t_cells_activate_and_grow_during_infection() {
+    let mut config = load_config();
+    if let Some(childhood_bm) = config.childhood_bone_marrow.clone() {
+        config.bone_marrow = childhood_bm;
+    }
+    // Use haemophilus (higher pop, slower growth) — lasts long enough for T cells to activate
+    let state = GameState::new_neonatal(&config, "haemophilus", false);
+
+    let (final_state, _) = run_infection_dynamic(
+        &state,
+        &config,
+        |s| {
+            if !s.t_cell_activated {
+                // Moderate innate + DC investment to trigger adaptive
+                PlayerActions {
+                    surge_level: 1.5,
+                    fever: false,
+                    inflammation: Inflammation::Medium,
+                    dc_fraction: 0.25,
+                }
+            } else {
+                // T cells online — keep moderate innate, stop DC
+                PlayerActions {
+                    surge_level: 1.5,
+                    fever: false,
+                    inflammation: Inflammation::Medium,
+                    dc_fraction: 0.0,
+                }
+            }
+        },
+        2.0,
+        48.0 * 3600.0,
+    );
+
+    assert_eq!(final_state.outcome, Outcome::Cleared,
+        "Should clear. Pop={:.0}, TI={:.3}", final_state.pathogen_pop, final_state.tissue_integrity);
+    assert!(final_state.t_cell_activated, "T cells should have activated");
+    // With 30-min doubling (1800s), T cells should grow noticeably beyond the
+    // initial seed of 10. This would have caught the old 8-hour doubling bug
+    // where T cells only reached ~1.1 before infection ended.
+    assert!(final_state.cd4_count > 10.0,
+        "CD4 should grow beyond initial seed of 10, got {:.1}", final_state.cd4_count);
+    assert!(final_state.cd8_count > 10.0,
+        "CD8 should grow beyond initial seed of 10, got {:.1}", final_state.cd8_count);
 }

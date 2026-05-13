@@ -8,11 +8,15 @@ pub struct GameConfig {
     pub transit: TransitConfig,
     pub neutrophil: NeutrophilConfig,
     pub macrophage: MacrophageConfig,
+    pub dendritic: DendriticConfig,
+    pub lymph_node: LymphNodeConfig,
+    pub t_cell: TCellConfig,
     pub tissue: TissueConfig,
     pub fever: FeverConfig,
     pub inflammation: InflammationConfig,
     pub maternal_antibodies: MaternalAbConfig,
     pub pathogens: HashMap<String, PathogenConfig>,
+    pub childhood_bone_marrow: Option<BoneMarrowConfig>,
     pub encounters: EncounterConfig,
 }
 
@@ -60,6 +64,30 @@ pub struct MacrophageConfig {
     pub kill_damage: f64,
     pub replenish_rate: f64,
     pub efferocytosis_factor: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DendriticConfig {
+    pub antigen_collection_rate: f64,
+    pub migration_time: f64,
+    pub antigen_per_dc: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LymphNodeConfig {
+    pub base_throughput: f64,
+    pub base_match_probability: f64,
+    pub naive_t_pool: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TCellConfig {
+    pub doubling_time: f64,
+    pub cd4_fraction: f64,
+    pub cd4_kill_multiplier: f64,
+    pub cd4_max_multiplier: f64,
+    pub cd8_kill_rate: f64,
+    pub cd8_tissue_damage: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

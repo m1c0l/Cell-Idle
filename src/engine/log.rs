@@ -11,6 +11,10 @@ pub struct TickSnapshot {
     pub n_circulating: f64,
     pub n_at_site: f64,
     pub macrophages: f64,
+    pub dc_at_site: f64,
+    pub antigen_delivered: f64,
+    pub cd4_count: f64,
+    pub cd8_count: f64,
     pub tissue_integrity: f64,
     pub maternal_ab: f64,
     pub reserve: f64,
@@ -27,6 +31,10 @@ impl TickSnapshot {
             n_circulating: state.n_circulating,
             n_at_site: state.n_at_site,
             macrophages: state.macrophages,
+            dc_at_site: state.dc_at_site,
+            antigen_delivered: state.antigen_delivered,
+            cd4_count: state.cd4_count,
+            cd8_count: state.cd8_count,
             tissue_integrity: state.tissue_integrity,
             maternal_ab: state.maternal_ab,
             reserve: state.reserve,
@@ -113,7 +121,7 @@ impl InfectionLogger {
             min_tissue_integrity: state.tissue_integrity,
             min_reserve: state.reserve,
             last_snapshot_time: -999.0, // force first snapshot
-            snapshot_interval: 60.0,    // every game-minute
+            snapshot_interval: 300.0,   // every 5 game-minutes
             prev_actions: None,
         };
         // Capture initial snapshot
@@ -167,6 +175,13 @@ impl InfectionLogger {
                     time: state.time,
                     action: "inflammation".into(),
                     value: format!("{:?}", actions.inflammation),
+                });
+            }
+            if (prev.dc_fraction - actions.dc_fraction).abs() > 0.01 {
+                self.action_changes.push(ActionChange {
+                    time: state.time,
+                    action: "dc_fraction".into(),
+                    value: format!("{}%", (actions.dc_fraction * 100.0) as u32),
                 });
             }
         } else {

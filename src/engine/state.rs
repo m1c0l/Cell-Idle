@@ -25,6 +25,7 @@ pub struct PlayerActions {
     pub surge_level: f64,
     pub fever: bool,
     pub inflammation: Inflammation,
+    pub dc_fraction: f64,
 }
 
 impl Default for PlayerActions {
@@ -33,6 +34,7 @@ impl Default for PlayerActions {
             surge_level: 1.0,
             fever: false,
             inflammation: Inflammation::Low,
+            dc_fraction: 0.0,
         }
     }
 }
@@ -45,6 +47,7 @@ pub enum GameEvent {
     Overwhelmed { time: f64, pathogen_pop: f64 },
     TissueFailure { time: f64, pathogen_pop: f64 },
     ReserveDepleted { time: f64 },
+    TCellActivated { time: f64 },
 }
 
 /// Full game state — serializable for save/load
@@ -63,6 +66,13 @@ pub struct GameState {
 
     // Macrophages (tissue-resident)
     pub macrophages: f64,
+
+    // Dendritic cells and adaptive immunity
+    pub dc_at_site: f64,
+    pub antigen_delivered: f64,
+    pub t_cell_activated: bool,
+    pub cd4_count: f64,
+    pub cd8_count: f64,
 
     // Tissue
     pub tissue_integrity: f64,
@@ -109,6 +119,11 @@ impl GameState {
             n_circulating: 0.0,
             n_at_site: 0.0,
             macrophages: config.macrophage.resident_count,
+            dc_at_site: 0.0,
+            antigen_delivered: 0.0,
+            t_cell_activated: false,
+            cd4_count: 0.0,
+            cd8_count: 0.0,
             tissue_integrity,
             maternal_ab: if has_maternal_ab {
                 config.maternal_antibodies.initial_count

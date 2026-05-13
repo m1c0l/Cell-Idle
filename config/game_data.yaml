@@ -25,6 +25,24 @@ neutrophil:
   kill_rate_base: 1.0            # kills per cell per game-hour
   kill_rate_opsonized: 5.0       # kills per cell per game-hour (with antibodies)
 
+dendritic:
+  antigen_collection_rate: 0.1      # antigen units per DC per game-hour (scaled by ln(pathogen_pop))
+  migration_time: 7200.0            # game-seconds for DC to migrate to lymph node (2 game-hours)
+  antigen_per_dc: 10.0              # antigen units needed to represent one DC's worth of presentation
+
+lymph_node:
+  base_throughput: 500.0            # naive T cells screened per game-hour
+  base_match_probability: 0.000001  # 1 in a million per naive cell
+  naive_t_pool: 100000.0            # total naive T cells available
+
+t_cell:
+  doubling_time: 1800.0             # game-seconds (30 game-minutes) for clonal expansion
+  cd4_fraction: 0.5                 # fraction of activated T cells becoming CD4
+  cd4_kill_multiplier: 0.001        # per CD4 cell: kill rate multiplier increase
+  cd4_max_multiplier: 5.0           # maximum CD4 buff (5x all kill rates)
+  cd8_kill_rate: 10.0               # kills per CD8 cell per game-hour (targeted, efficient)
+  cd8_tissue_damage: 0.0002         # per CD8 kill (destroying infected host cells)
+
 macrophage:
   resident_count: 50.0           # tissue-resident macrophages present at start
   kill_rate_base: 2.0            # kills per cell per game-hour (phagocytosis)
@@ -74,6 +92,28 @@ pathogens:
     initial_population: 1000.0
     replication_rate: 0.000385   # ln(2)/1800 — 30min doubling
     overwhelm_threshold: 100000000.0
+
+  strep_pneumoniae:
+    display_name: "Strep. pneumoniae"
+    initial_population: 150.0
+    replication_rate: 0.000462     # ln(2)/1500 — 25min doubling
+    overwhelm_threshold: 100000000.0
+  haemophilus:
+    display_name: "H. influenzae"
+    initial_population: 400.0
+    replication_rate: 0.000330     # ln(2)/2100 — 35min doubling
+    overwhelm_threshold: 100000000.0
+  pertussis:
+    display_name: "Bordetella pertussis"
+    initial_population: 800.0
+    replication_rate: 0.000257     # ln(2)/2700 — 45min doubling
+    overwhelm_threshold: 100000000.0
+
+childhood_bone_marrow:
+  baseline_output: 12.0           # 1.5x neonatal
+  max_surge_multiplier: 5.0       # up from 3x
+  reserve_max: 1382400.0          # 8 hours at max surge (surplus 48/sec)
+  reserve_regen_rate: 57600.0     # per game-hour
 
 encounters:
   first_infection:
